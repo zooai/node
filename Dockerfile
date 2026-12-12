@@ -147,19 +147,23 @@ fetch() {
 EOF
 
 # ── luxcrypto ───────────────────────────────────────────────────────────────
-# A Go c-archive, so Go builds it and the C++ stage takes the archive. Public
-# sources and modules: this stage is given no token.
+# A Go c-archive, so Go builds it and the C++ stage takes the archive. GitHub
+# serves luxfi/crypto and luxfi/accel only to an authenticated reader, so this
+# stage reads them with GH_READ_TOKEN like the others.
 FROM golang:1.26.8-bookworm@sha256:a688600ca24f8a4d3ca77f95b0dd40704a9fc787c826660eb7ba0b641b8b175d AS luxcrypto
 COPY --from=scripts /fetch.sh /usr/local/lib/fetch.sh
 ARG LUXFI_CRYPTO
-RUN <<'EOF'
+RUN --mount=type=secret,id=GH_READ_TOKEN <<'EOF'
 set -eu
 . /usr/local/lib/fetch.sh
+auth
 fetch luxfi/crypto refs/heads/main "$LUXFI_CRYPTO" /src/lux/crypto
 cd /src/lux/crypto
+export GOPRIVATE='github.com/luxfi/*'
 go mod download github.com/luxfi/accel
 make dist
 test -s dist/libluxcrypto.a
+sealed
 EOF
 
 # ── builder ─────────────────────────────────────────────────────────────────
