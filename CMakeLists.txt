@@ -4,7 +4,7 @@
 # zood — the Zoo network node.
 
 cmake_minimum_required(VERSION 3.24)
-project(zood VERSION 0.1.6 LANGUAGES C CXX ASM)
+project(zood VERSION 0.1.7 LANGUAGES C CXX ASM)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,7 +30,7 @@ if(LUX_NODE_DIR)
 else()
   FetchContent_Declare(lux_node
     GIT_REPOSITORY https://github.com/lux-cpp/node.git
-    GIT_TAG        main
+    GIT_TAG        v0.2.4
     FIND_PACKAGE_ARGS)
   FetchContent_MakeAvailable(lux_node)
 endif()
