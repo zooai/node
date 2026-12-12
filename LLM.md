@@ -70,6 +70,24 @@ Both shapes on disk are read, because both are what is written: the chain's own
 document, or a whole-network document carrying it under `cChainGenesis` — as an
 object, or as a string holding the document.
 
+## Keys from the key service
+
+Validator keys can come from the key service instead of `--data`: pass
+`--staking-kms-endpoint`, `--staking-kms-secret-path`, `--staking-kms-credentials-file`
+(and optionally `--staking-kms-iam-endpoint`, default `https://hanzo.id`, and
+`--staking-kms-env`, default `default`). The loader is lux-cpp/node's (v0.2.4; its
+LLM.md holds the wire). The credentials file is the machine identity,
+`{"client_id","client_secret","org"}` (the K8s secret key `credentials.json`).
+
+The secret's value is one JSON document, a superset of luxd's, at `/staking/node-N`:
+
+    signer_key         BLS12-381 consensus secret, 32 bytes, hex
+    mldsa_public_key   ML-DSA-65 public key, 1952 bytes, hex
+    mldsa_secret_key   ML-DSA-65 secret key, 4032 bytes, hex
+
+Hex has no `0x`. `tls_key` / `tls_cert` are accepted and unread. Keys stay in
+memory; any failure to get them exits 2 and nothing makes a key.
+
 ## Building
 
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
