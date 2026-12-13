@@ -40,7 +40,7 @@
 # run(spec) and the EVM run as a plugin. zood serves /v1/chain/zoo and
 # /v1/chain/200200, 404s /v1/chain/c, and binds --rpc-host (127.0.0.1 unless
 # told otherwise), so a pod passes --rpc-host 0.0.0.0.
-ARG LUX_CPP_NODE=9d29a68a00a531cba676e9c3d860427979ec9758
+ARG LUX_CPP_NODE=829ea8723a02f6fd9795c6b035342517c8429dd7
 ARG LUX_CPP_CONSENSUS=9928599fc95d92c54b759468a351af907ab29aed
 # cevm main, the tree lux-cpp/node's tests pass on and its own image builds
 # against. Not the integrate/fixes/fix-* branches: those are unmerged GPU-EVM
@@ -253,7 +253,7 @@ set -eu
 auth
 fetch lux-cpp/consensus   refs/heads/main "$LUX_CPP_CONSENSUS" /src/lux-cpp/consensus
 fetch lux-gpu/gpu-kernels refs/heads/main "$LUX_GPU_KERNELS"   /src/lux-private/gpu-kernels
-fetch lux-cpp/node        refs/heads/main "$LUX_CPP_NODE"      /src/lux-cpp/node
+fetch lux-cpp/node        refs/heads/mempool-gossip "$LUX_CPP_NODE"      /src/lux-cpp/node
 sealed
 EOF
 
