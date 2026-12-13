@@ -70,6 +70,18 @@ Both shapes on disk are read, because both are what is written: the chain's own
 document, or a whole-network document carrying it under `cChainGenesis` — as an
 object, or as a string holding the document.
 
+## Mainnet genesis
+
+`genesis/mainnet.json` is the state Zoo mainnet's first history ended in, as
+block 0 of a new chain. Its alloc comes from executing the 799-block export
+(`zoo-mainnet-200200.rlp`, sha256 `0850841a…fc98`) from the original genesis
+(sha256 `f8482568…59fa`, hash `0x7c548af4…4933`) with luxfi/evm v0.8.21, the VM
+that produced it. Every block's state root matched its header. The resulting
+alloc holds 139 accounts (107 with code, 916 storage slots), and its balances sum
+to the original genesis supply, 2e30 wei, exactly. The block 0 state root is the
+export tip's, `0xd5d9f125…581c`; the block 0 hash is `0x597bd8d7…007a`. Every
+other field matches the original document.
+
 ## Keys from the key service
 
 Validator keys can come from the key service instead of `--data`: pass

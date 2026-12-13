@@ -310,10 +310,11 @@ rm -rf "$k" "$k.line"
 EOF
 
 # ── accept ──────────────────────────────────────────────────────────────────
-# Zoo's history through the door a client uses (`--target accept`). A validator
-# alone, as an archive runs, imports mainnet's export and then testnet's, and
-# four import mainnet's; test/accept.py holds what each serves to the export's
-# own hashes and the Go archive's, and a validator alone to refusing
+# Zoo's networks through the door a client uses (`--target accept`). Mainnet's
+# block 0 is the state its first history ended in, so it imports nothing; a
+# validator alone serves that block 0, and testnet's alone imports testnet's
+# export; four start on mainnet. test/accept.py holds what each serves to the
+# replay's and the export's own hashes, and a validator alone to refusing
 # transactions it could never land.
 FROM builder AS accept
 ARG LUXFI_STATE=671e4d6328487e7160f08005dac8590d217bb953
@@ -329,7 +330,7 @@ git -C "$d" remote add origin https://github.com/luxfi/state
 git -C "$d" fetch -q --filter=tree:0 origin refs/heads/main
 git -C "$d" rev-list FETCH_HEAD | grep -qx "$LUXFI_STATE"
 git -C "$d" fetch -q --depth 1 --filter=blob:none origin "$LUXFI_STATE"
-for net in mainnet-200200 testnet-200201; do
+for net in testnet-200201; do
   path=rlp/zoo-${net%-*}/zoo-$net.rlp
   git -C "$d" cat-file blob "$LUXFI_STATE:$path" > /src/zoo-${net%-*}.rlp
   test "$(git hash-object /src/zoo-${net%-*}.rlp)" = "$(git -C "$d" rev-parse "$LUXFI_STATE:$path")"
@@ -342,16 +343,15 @@ RUN <<'EOF'
 set -eu
 z=/src/build/zood
 vm=/out/libexec/lux/cevm
-# The EVM alone first: the plugin replays each export against the genesis zood
-# compiles in, so a refusal is named here rather than behind a validator.
-"$vm" import /src/zooai/node/genesis/mainnet.json /src/zoo-mainnet.rlp
+# The EVM alone first: the plugin replays testnet's export against the genesis
+# zood compiles in, so a refusal is named here rather than behind a validator.
 "$vm" import /src/zooai/node/genesis/testnet.json /src/zoo-testnet.rlp
-# alone NETWORK PORT: a validator alone, as a pod with no shell runs it —
-# publish, then read the line it left — checked, then stopped.
+# alone NETWORK PORT [EXPORT]: a validator alone, as a pod with no shell runs
+# it — publish, then read the line it left — checked, then stopped.
 alone() {
   "$z" --network "$1" --data /tmp/$1 --publish > /dev/null
   "$z" --network "$1" --data /tmp/$1 --committee /tmp/$1/published \
-    --peers 127.0.0.1:$(($2 + 1)) --rpc-port "$2" --import-chain-data /src/zoo-$1.rlp \
+    --peers 127.0.0.1:$(($2 + 1)) --rpc-port "$2" ${3:+--import-chain-data "$3"} \
     --vm "$vm" > /tmp/$1.log 2>&1 &
   pid=$!
   rc=0
@@ -360,15 +360,14 @@ alone() {
   if [ "$rc" -ne 0 ]; then tail -n 30 /tmp/$1.log; exit "$rc"; fi
 }
 alone mainnet 19620
-alone testnet 19610
+alone testnet 19610 /src/zoo-testnet.rlp
 # Four, a committee that can decide.
 : > /tmp/committee
 for i in 0 1 2 3; do "$z" --data /tmp/v$i --publish >> /tmp/committee; done
 peers=127.0.0.1:19631,127.0.0.1:19641,127.0.0.1:19651,127.0.0.1:19661
 for i in 0 1 2 3; do
   "$z" --data /tmp/v$i --committee /tmp/committee --peers "$peers" \
-    --rpc-port $((19630 + 10 * i)) --import-chain-data /src/zoo-mainnet.rlp \
-    --vm "$vm" > /tmp/v$i.log 2>&1 &
+    --rpc-port $((19630 + 10 * i)) --vm "$vm" > /tmp/v$i.log 2>&1 &
 done
 rc=0
 python3 /usr/local/lib/accept.py mainnet 127.0.0.1:19630 /tmp/v0.log /tmp/v1.log /tmp/v2.log /tmp/v3.log || rc=$?

@@ -18,11 +18,18 @@ import urllib.request
 # What each network's export and its Go archive say.
 NETWORKS = {
     "mainnet": {
-        "number": "200200", "chain": "0x30e08", "tip": 799, "txs": 811,
+        # Re-genesis: block 0 carries the state the 799-block history ended in
+        # (tip 0xd6f92941…72b8), replayed by luxfi/evm v0.8.21; the state root is
+        # that tip's, and the block 0 hash commits to it.
+        "number": "200200", "chain": "0x30e08", "tip": 0, "txs": 0,
+        "root": "0xd5d9f1257354fef7b5d6b824e039462cb953e602a9588242133eecbd6be4581c",
         "blocks": {
-            0: "0x7c548af47de27560779ccc67dda32a540944accc71dac3343da3b9cd18f14933",
-            400: "0xa8f981809d9f9f5d3f4e381b68af76f384a5d023a1b8f3f7b52726c14f242585",
-            799: "0xd6f92941bb2ac91dfd2443f32b0d93f2730e6cc81ddb2edd3f35720a9e1f72b8",
+            0: "0x597bd8d7d122aa8c8995b724830ecad4a5820ebe89edf95bd592bf488f3a007a",
+        },
+        "balances": {
+            "0x9011E888251AB053B7bD1cdB598Db4f9DEd94714": 1966852165802027974438410898242,
+            "0x4888E4a2Ee0F03051c72D2BD3ACf755eD3498B3E": 15026903324569108526157650543,
+            "0x883e3B8c7a690D82aD3a93B105B0052c35fD6D96": 10809875585990460878270000000,
         },
     },
     "testnet": {
@@ -89,6 +96,15 @@ for n, h in WANT.items():
     status, body = call(rpc, "eth_getBlockByNumber", [hex(n), False])
     got = (body or {}).get("result") or {}
     check(got.get("hash") == h, f"block {n} is {h[:12]}… (got {str(got.get('hash'))[:12]}…)")
+
+if "root" in NET:
+    _, body = call(rpc, "eth_getBlockByNumber", ["0x0", False])
+    got = ((body or {}).get("result") or {}).get("stateRoot")
+    check(got == NET["root"], f"block 0 state root is {NET['root'][:12]}… (got {str(got)[:12]}…)")
+for addr, want in NET.get("balances", {}).items():
+    _, body = call(rpc, "eth_getBalance", [addr, "0x0"])
+    got = int((body or {}).get("result") or "0x0", 16)
+    check(got == want, f"{addr[:10]}… holds {want} at block 0 (got {got})")
 
 txs = 0
 receipts = 0
