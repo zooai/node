@@ -3,10 +3,10 @@ name: Image
 # Build, acceptance-gate, and publish ghcr.io/zooai/node as a single multi-arch
 # OCI manifest index (linux/amd64 + linux/arm64).
 #
-# Each architecture compiles natively on a runner of that architecture (C++20
-# cevm + AWS-LC + lux-cpp/node + Go c-archive libluxcrypto.a), proves the
-# `--target accept` stage (testnet export replay + 1-node + 4-node mainnet
-# committee), and pushes its per-arch digest. The merge job joins both digests
+# Each architecture compiles natively on a runner of that architecture (C++23
+# cevm + AWS-LC native ML-DSA-65/ML-KEM-768 + lux-cpp/node, zero Go c-archive),
+# proves the `--target accept` stage (testnet export replay + 1-node + 4-node
+# mainnet committee), and pushes its per-arch digest. The merge job joins both digests
 # into one manifest index under immutable sha-<short7> and semver v* tags
 # (no floating :main or :latest tags) and asserts both platforms are present.
 on:
