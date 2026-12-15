@@ -49,10 +49,12 @@ jobs:
             payload=$(jq -nc --arg id "$KMS_CLIENT_ID" --arg sec "$KMS_CLIENT_SECRET" \
               '{clientId: $id, clientSecret: $sec}')
             for attempt in 1 2 3 4; do
+              : > /tmp/kms-login.json
               code=$(curl -sS -m 30 -o /tmp/kms-login.json -w '%{http_code}' \
                 -X POST "${KMS_URL%/}/v1/kms/auth/login" \
                 -H 'Content-Type: application/json' \
-                -d "$payload" || echo 000)
+                -d "$payload" || true)
+              [ -n "$code" ] || code=000
               if [ "$code" = "200" ]; then
                 TOKEN=$(jq -r '.accessToken // empty' /tmp/kms-login.json)
                 break
@@ -125,13 +127,15 @@ jobs:
           code=000
           while :; do
             : > /tmp/build-enq.hdr
-            code=$(curl -sS -m 60 -D /tmp/build-enq.hdr -o /tmp/build-enq.json -w '%{http_code}' \
+            : > /tmp/build-enq.json
+            code=$(curl -sS -m 180 -D /tmp/build-enq.hdr -o /tmp/build-enq.json -w '%{http_code}' \
               -X POST "$BUILD_API_URL" \
               -H "Authorization: Bearer ${HANZO_API_TOKEN}" \
               -H 'Content-Type: application/json' \
-              -d "$body" || echo 000)
+              -d "$body" || true)
+            [ -n "$code" ] || code=000
             case "$code" in
-              429|000|502|503|504)
+              429|000*|502|503|504)
                 left=$(( deadline - SECONDS ))
                 if [ "$left" -le 0 ]; then
                   echo "::error::BuildKit API returned HTTP ${code} until timeout: $(head -c 400 /tmp/build-enq.json)"
