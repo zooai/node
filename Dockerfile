@@ -6,9 +6,8 @@
 # is the EVM plugin its chain runs in. Every source it compiles is fetched here
 # at a commit pinned below:
 #
-#   luxcrypto  luxfi/crypto `make dist`: libluxcrypto.a, the ML-DSA-65 and
-#              ML-KEM-768 of the post-quantum peer handshake, as a Go c-archive
-#   builder    AWS-LC, cevm's Conan dependencies, the consensus engine, cevm and
+#   builder    AWS-LC (TLS 1.3 X25519MLKEM768 + native ML-DSA-65 / ML-KEM-768),
+#              cevm's Conan dependencies, the consensus engine, cevm and
 #              lux-cpp/node, then zood and cevm
 #   runtime    gcr.io/distroless/cc-debian12:nonroot and the two binaries
 #
@@ -37,10 +36,11 @@
 # names, spelled in full: a bare `main` would also match a tag called main. GitHub serves any commit it still holds by SHA, including ones no
 # branch reaches any more and ones that only exist in a fork.
 
-# run(spec) and the EVM run as a plugin. zood serves /v1/chain/zoo and
-# /v1/chain/200200, 404s /v1/chain/c, and binds --rpc-host (127.0.0.1 unless
-# told otherwise), so a pod passes --rpc-host 0.0.0.0.
-ARG LUX_CPP_NODE=7afe1e89a3b609f354d06ca286d8c7971460ab76
+# run(spec) with canonical 9-environment registry and pure C/C++ AWS-LC PQC
+# (LUX_NODE_NATIVE_PQ=ON; no Go libluxcrypto.a runtime). zood serves
+# /v1/chain/zoo and /v1/chain/200200, 404s /v1/chain/c, and binds --rpc-host
+# (127.0.0.1 unless told otherwise), so a pod passes --rpc-host 0.0.0.0.
+ARG LUX_CPP_NODE=625f15e3136020fdd3daaff70ee735b79d5a4111
 ARG LUX_CPP_CONSENSUS=9928599fc95d92c54b759468a351af907ab29aed
 # cevm main, the tree lux-cpp/node's tests pass on and its own image builds
 # against. Not the integrate/fixes/fix-* branches: those are unmerged GPU-EVM
@@ -63,9 +63,6 @@ ARG LUX_CPP_ED25519_DONNA=805dc05f47d3dfaa574cea16fd78321d63b6b17d
 ARG LUX_CPP_BLAKE3_REFERENCE=38173020aa1f643c904f8f0f0340e16f31f01cfc
 ARG LUXFI_C_KZG_4844=9763b8f10ea45221f383e6f6500b78eb4e4ad748
 ARG LUXFI_SR25519_CRUST=0cb4dc4d96e20c4b3dd6d520a43544ea55921ec4
-# The last luxfi/crypto whose go directive golang:1.26.8 builds. main after it
-# moves the directive to 1.27.1 and changes no Go source.
-ARG LUXFI_CRYPTO=923186d4163bf15acf537f96b679a1f7f7915a64
 ARG AWS_LC=7b627926398b6bb786296132b22dbb37bab7649f
 
 # ── fetch ───────────────────────────────────────────────────────────────────
@@ -146,28 +143,9 @@ fetch() {
 }
 EOF
 
-# ── luxcrypto ───────────────────────────────────────────────────────────────
-# A Go c-archive, so Go builds it and the C++ stage takes the archive. GitHub
-# serves luxfi/crypto and luxfi/accel only to an authenticated reader, so this
-# stage reads them with GH_READ_TOKEN like the others.
-FROM golang:1.26.8-bookworm@sha256:a688600ca24f8a4d3ca77f95b0dd40704a9fc787c826660eb7ba0b641b8b175d AS luxcrypto
-COPY --from=scripts /fetch.sh /usr/local/lib/fetch.sh
-ARG LUXFI_CRYPTO
-RUN --mount=type=secret,id=GH_READ_TOKEN <<'EOF'
-set -eu
-. /usr/local/lib/fetch.sh
-auth
-fetch luxfi/crypto refs/heads/main "$LUXFI_CRYPTO" /src/lux/crypto
-cd /src/lux/crypto
-export GOPRIVATE='github.com/luxfi/*'
-go mod download github.com/luxfi/accel
-make dist
-test -s dist/libluxcrypto.a
-sealed
-EOF
-
 # ── builder ─────────────────────────────────────────────────────────────────
 FROM debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251 AS builder
+ARG TARGETARCH
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake ninja-build git ca-certificates go-md2man golang-go perl \
@@ -257,27 +235,25 @@ fetch lux-cpp/node        refs/heads/main "$LUX_CPP_NODE"      /src/lux-cpp/node
 sealed
 EOF
 
-# Where lux-cpp/node looks for it: ../../lux/crypto/dist from the top source
-# directory, which is this repository at /src/zooai/node.
-COPY --from=luxcrypto /src/lux/crypto/dist /src/lux/crypto/dist
-
 COPY CMakeLists.txt /src/zooai/node/
 COPY src /src/zooai/node/src
 COPY genesis /src/zooai/node/genesis
+COPY test /src/zooai/node/test
 
-# Release, stripped at link time. Then three checks before anything ships: the
-# binary carries Zoo's name rather than the host's default; it needs no library
-# the runtime lacks (a Conan .so, or a system libssl in place of AWS-LC, would
-# pass here and fail on first exec there); and it runs. --publish on a
-# throwaway directory makes an ML-DSA-65 identity through libluxcrypto's Go
-# runtime and a BLS key, and prints the committee line the BLS key signs.
+# Release, stripped at link time. Native AWS-LC PQ (LUX_NODE_NATIVE_PQ=ON)
+# eliminates libluxcrypto.a and its Go runtime cleanly across linux/amd64 and
+# linux/arm64. Then four checks before anything ships: the binary carries Zoo's
+# name; it needs no library the runtime lacks; `zood --help` and 9-env + PQ
+# unit tests pass; and `--publish` works natively on the target arch.
 RUN <<'EOF'
 set -eu
+echo "zood: building natively for TARGETARCH=${TARGETARCH:-$(uname -m)} (uname=$(uname -m))"
 cmake -S /src/zooai/node -B /src/build -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE=/src/cevm-conan/build/Release/generators/conan_toolchain.cmake \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG" \
   -DCMAKE_EXE_LINKER_FLAGS="-s" \
+  -DLUX_NODE_NATIVE_PQ=ON \
   -DLUX_NODE_DIR=/src/lux-cpp/node \
   -DCONSENSUS_DIR=/src/lux-cpp/consensus \
   -DCEVM_DIR=/src/luxcpp/cevm \
@@ -286,7 +262,11 @@ cmake -S /src/zooai/node -B /src/build -G Ninja \
   -DAWSLC_SRC=/src/aws-lc \
   -DAWSLC_BUILD_DIR=/src/aws-lc-build \
   -DBLST_ISA=portable
-cmake --build /src/build --target zood
+cmake --build /src/build --target zood zood_env_test pq_handshake_test pq_vector_test env_registry_test
+ctest --test-dir /src/build -L zood --output-on-failure
+/src/build/lux-node/pq_vector_test
+/src/build/lux-node/pq_handshake_test
+/src/build/lux-node/env_registry_test
 z=/src/build/zood
 mkdir -p /out/libexec/lux
 strip -o /out/libexec/lux/cevm "$(find /src/build -type f -name cevm -perm -u+x | head -n1)"
@@ -303,8 +283,9 @@ for b in "$z" /out/libexec/lux/cevm; do
     exit 1
   fi
 done
+"$z" --help > /dev/null
 k=$(mktemp -d)
-"$z" --data "$k" --publish > "$k.line"
+"$z" --network zoo --environment mainnet --data "$k" --publish > "$k.line"
 test -s "$k.line"
 rm -rf "$k" "$k.line"
 EOF
