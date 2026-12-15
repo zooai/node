@@ -1,0 +1,126 @@
+name: Image
+
+# Build, acceptance-gate, and publish ghcr.io/zooai/node as a single multi-arch
+# OCI manifest index (linux/amd64 + linux/arm64).
+#
+# Each architecture compiles natively on a runner of that architecture (C++20
+# cevm + AWS-LC + lux-cpp/node + Go c-archive libluxcrypto.a), proves the
+# `--target accept` stage (testnet export replay + 1-node + 4-node mainnet
+# committee), and pushes its per-arch digest. The merge job joins both digests
+# into one manifest index under immutable sha-<short7> and semver v* tags
+# (no floating :main or :latest tags) and asserts both platforms are present.
+on:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+  workflow_dispatch:
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-amd64:
+    runs-on: [linux-amd64]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: Accept & push (linux/amd64)
+        env:
+          GH_READ_TOKEN: ${{ secrets.GH_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${GH_READ_TOKEN:-}" || { echo "::error::GH_READ_TOKEN secret is required"; exit 1; }
+          img=ghcr.io/zooai/node
+          short=${GITHUB_SHA::7}
+          docker buildx build \
+            --platform linux/amd64 \
+            --target accept \
+            --secret id=GH_READ_TOKEN,env=GH_READ_TOKEN \
+            --cache-from type=registry,ref="$img:buildcache-amd64" \
+            .
+          docker buildx build \
+            --platform linux/amd64 \
+            --secret id=GH_READ_TOKEN,env=GH_READ_TOKEN \
+            --cache-from type=registry,ref="$img:buildcache-amd64" \
+            --cache-to type=registry,ref="$img:buildcache-amd64,mode=max" \
+            --provenance=false \
+            --push \
+            -t "$img:sha-$short-amd64" \
+            .
+
+  build-arm64:
+    runs-on: [linux-arm64]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: Accept & push (linux/arm64)
+        env:
+          GH_READ_TOKEN: ${{ secrets.GH_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${GH_READ_TOKEN:-}" || { echo "::error::GH_READ_TOKEN secret is required"; exit 1; }
+          img=ghcr.io/zooai/node
+          short=${GITHUB_SHA::7}
+          docker buildx build \
+            --platform linux/arm64 \
+            --target accept \
+            --secret id=GH_READ_TOKEN,env=GH_READ_TOKEN \
+            --cache-from type=registry,ref="$img:buildcache-arm64" \
+            .
+          docker buildx build \
+            --platform linux/arm64 \
+            --secret id=GH_READ_TOKEN,env=GH_READ_TOKEN \
+            --cache-from type=registry,ref="$img:buildcache-arm64" \
+            --cache-to type=registry,ref="$img:buildcache-arm64,mode=max" \
+            --provenance=false \
+            --push \
+            -t "$img:sha-$short-arm64" \
+            .
+
+  merge:
+    needs: [build-amd64, build-arm64]
+    runs-on: [linux-amd64]
+    timeout-minutes: 15
+    steps:
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: Create & verify multi-arch manifest index
+        run: |
+          set -euo pipefail
+          img=ghcr.io/zooai/node
+          short=${GITHUB_SHA::7}
+          tags=(-t "$img:sha-$short")
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            tags+=(-t "$img:${GITHUB_REF_NAME}")
+          fi
+          docker buildx imagetools create "${tags[@]}" \
+            "$img:sha-$short-amd64" \
+            "$img:sha-$short-arm64"
+          plats=$(docker buildx imagetools inspect "$img:sha-$short" \
+            --format '{{range .Manifest.Manifests}}{{.Platform.OS}}/{{.Platform.Architecture}} {{end}}')
+          echo "Published platforms for $img:sha-$short: $plats"
+          case " $plats " in
+            *" linux/amd64 "*) ;;
+            *) echo "::error::missing linux/amd64 in manifest index" >&2; exit 1 ;;
+          esac
+          case " $plats " in
+            *" linux/arm64 "*) ;;
+            *) echo "::error::missing linux/arm64 in manifest index" >&2; exit 1 ;;
+          esac
