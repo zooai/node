@@ -35,7 +35,7 @@ if(LUX_NODE_DIR)
 else()
   FetchContent_Declare(lux_node
     GIT_REPOSITORY https://github.com/lux-cpp/node.git
-    GIT_TAG        625f15e3136020fdd3daaff70ee735b79d5a4111
+    GIT_TAG        4ae7249c68be2d3cc08da0a75afa75a73224f120
     FIND_PACKAGE_ARGS)
   FetchContent_MakeAvailable(lux_node)
 endif()

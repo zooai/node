@@ -40,12 +40,12 @@
 # (LUX_NODE_NATIVE_PQ=ON; no Go libluxcrypto.a runtime). zood serves
 # /v1/chain/zoo and /v1/chain/200200, 404s /v1/chain/c, and binds --rpc-host
 # (127.0.0.1 unless told otherwise), so a pod passes --rpc-host 0.0.0.0.
-ARG LUX_CPP_NODE=625f15e3136020fdd3daaff70ee735b79d5a4111
+ARG LUX_CPP_NODE=4ae7249c68be2d3cc08da0a75afa75a73224f120
 ARG LUX_CPP_CONSENSUS=9928599fc95d92c54b759468a351af907ab29aed
 # cevm main, the tree lux-cpp/node's tests pass on and its own image builds
 # against. Not the integrate/fixes/fix-* branches: those are unmerged GPU-EVM
 # work, and this is the CPU build.
-ARG LUX_CPP_CEVM=6b227e78c3819a866748bf87aac2eae836227dfa
+ARG LUX_CPP_CEVM=be39aca7cb9a31795b04a4c97e9c6489b5e62ea2
 # The evmc commit cevm's submodule names, fetched where the submodule goes.
 ARG LUX_CPP_EVMC=7cb4b0ca30df7b036d1a582196af5e9a1455a47d
 # The tree lux-cpp/node's last green image built. The commit after it on main
