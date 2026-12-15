@@ -44,8 +44,14 @@ two steps that fetch see it.
 
 ```
 hanzo platform runner --as zoo --repo https://github.com/zooai/node \
-  --sha <commit> --dockerfile Dockerfile --image ghcr.io/zooai/node:<commit>
+  --sha <commit> --dockerfile Dockerfile \
+  --platforms linux/amd64,linux/arm64 \
+  --image ghcr.io/zooai/node:<commit>
 ```
+
+Multi-arch (`linux/amd64` + `linux/arm64`) release images are declared in
+[hanzo.yml](hanzo.yml) and built natively per architecture with acceptance
+gating (`--target accept`) by [.hanzo/workflows/image.yml](.hanzo/workflows/image.yml).
 
 The binaries are `/usr/local/bin/zood` and `/usr/local/libexec/lux/cevm`.
 

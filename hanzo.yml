@@ -1,0 +1,13 @@
+# Zoo Network CI/CD — zood multi-arch container image declaration.
+#
+# Built natively on linux/amd64 and linux/arm64 runners via
+# .hanzo/workflows/image.yml (using BuildKit secret GH_READ_TOKEN to fetch the
+# pinned private lux-cpp / luxfi source commits; never emulated under QEMU).
+
+images:
+  - name: zood
+    context: .
+    dockerfile: Dockerfile
+    repo: ghcr.io/zooai/node
+    platforms: [linux/amd64, linux/arm64]
+    build_secrets: [GH_READ_TOKEN]
