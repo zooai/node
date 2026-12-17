@@ -5,7 +5,9 @@
 // {mainnet, testnet, devnet}), built-in Zoo genesis, --genesis-file loading,
 // --help, and isolated signing domains across all 9 environments.
 
+#include <lux/node/committee.hpp>
 #include <lux/node/network.hpp>
+#include <lux/node/pq_handshake.hpp>
 #include <lux/node/spec.hpp>
 
 #include <array>
@@ -13,8 +15,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -35,6 +39,15 @@ std::string read_all(const std::string& path) {
     std::ostringstream out;
     out << in.rdbuf();
     return out.str();
+}
+
+bool rejects_proof(const Committee& committee) {
+    try {
+        (void)committee.validators();
+        return false;
+    } catch (const std::runtime_error&) {
+        return true;
+    }
 }
 
 int exec_zood(const std::string& bin, const std::vector<std::string>& args) {
@@ -106,8 +119,9 @@ int main(int argc, char** argv) {
 
     // 3. All 9 environments ({zoo, lux, hanzo} x {mainnet, testnet, devnet})
     //    publish cleanly (Zoo built-in; Lux/Hanzo via --genesis-file) and yield
-    //    9 distinct committee lines (isolated signing domains & chain IDs).
-    std::set<std::string> all_lines;
+    //    9 distinct proofs for the same validator, each bound to its chain.
+    std::set<std::string> proofs;
+    std::optional<Committee> first;
     bool all_ok = true;
     for (const auto& env : environments()) {
         std::vector<std::string> args{"--network", env.network,
@@ -120,11 +134,39 @@ int main(int argc, char** argv) {
             args.push_back("--genesis-file");
             args.push_back(gpath);
         }
-        if (exec_zood(zood, args) != 0) all_ok = false;
-        all_lines.insert(read_all(dir + "/published"));
+        if (exec_zood(zood, args) != 0) {
+            all_ok = false;
+            continue;
+        }
+        const auto line = read_all(dir + "/published");
+        const auto label = env.network + "/" + env.environment;
+        try {
+            const auto committee = Committee::read(line, env.consensus_chain_id);
+            if (committee.size() != 1 || committee.validators().size() != 1) {
+                check(false, label + " must publish exactly one validator");
+                continue;
+            }
+            const auto& member = committee.members().front();
+            check(member.identity.size() == pq::kMLDSA65PublicKeySize,
+                  label + " ML-DSA-65 identity size");
+            // Separate CLI processes reopen the same directory. Only the proof
+            // should change when the validator publishes for a different chain.
+            if (!first) {
+                first = committee;
+            } else {
+                const auto& original = first->members().front();
+                check(member.identity == original.identity && member.node == original.node &&
+                      member.key == original.key, label + " preserves the validator identity and voting key");
+                check(rejects_proof(Committee::read(line, first->chain())),
+                      label + " proof rejected on another chain");
+            }
+            proofs.emplace(member.proof.begin(), member.proof.end());
+        } catch (const std::runtime_error& e) {
+            check(false, label + " invalid published committee: " + e.what());
+        }
     }
     check(all_ok, "all 9 environments publish cleanly via zood CLI");
-    check(all_lines.size() == 9,
+    check(proofs.size() == 9,
           "all 9 environments produce pairwise distinct committee proofs");
 
     // 4. Refusals: missing --genesis-file for non-Zoo env, mismatched chainId,
